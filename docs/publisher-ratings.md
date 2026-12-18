@@ -75,3 +75,38 @@ ratings, provider disagreement, invalid registries, original-label preservation,
 dates, snapshot stability, legacy absence and unchanged confidence compatibility.
 Browser test uses a clearly fictional evaluator and example.org to test attribution,
 methodology links, saved snapshot labels and reload. Production registry stays empty.
+
+## Optional historical fallback for a local demo
+
+The [Idiap research release](https://huggingface.co/datasets/sergioburdisso/news_media_bias_and_factuality)
+accompanies Sánchez-Cortés et al., *Mapping the Media Landscape* (CLEF 2024).
+Its three factual reporting labels are historical simplifications. The publisher
+card identifies the research source and links to the CSV and paper. Individual
+assessment dates are unknown. The dataset card lists Apache 2.0. Keep the
+generated registry local and review your intended use before sharing data.
+
+Run from the repository root in PowerShell with Docker Desktop running.
+
+```powershell
+docker compose build backend
+docker compose run --rm --no-deps backend python -m app.publishers.idiap
+# Continue only after a successful import.
+$env:COMPOSE_PUBLISHER_RATINGS_FILE = "/srv/storage/idiap.local.json"
+docker compose up -d --build
+Invoke-RestMethod "http://localhost:8000/publisher-ratings?url=https://reuters.com"
+```
+
+The importer downloads only the pinned GitHub CSV, verifies its SHA-256,
+and atomically replaces the generated file in the media volume. It leaves
+config/publisher-ratings.json intact. With an empty base, 3,920 rows yield
+3,875 normalized domains. Six have conflicting labels and are excluded,
+leaving 3,869. Reuters should show historical high. Political labels are discarded.
+No automatic refresh, subscriptions or live MBFC API calls occur.
+
+Curated domains take precedence at import, even those reserved with no ratings.
+After changing the base registry, repeat the import and restart the backend.
+The PowerShell setting lasts for this session. To persist it, set
+COMPOSE_PUBLISHER_RATINGS_FILE=/srv/storage/idiap.local.json in your local .env
+after import. To revert, remove that setting from .env and the shell, then run
+`docker compose up -d --force-recreate backend`. Existing verification snapshots
+remain unchanged. The demo sharing stack uses separate storage.
