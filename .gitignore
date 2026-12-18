@@ -16,3 +16,6 @@ frontend/.env*
 frontend/playwright-report/
 frontend/test-results/
 frontend/tests/generated/
+
+/config/mbfc.csv
+/config/idiap.local.json
