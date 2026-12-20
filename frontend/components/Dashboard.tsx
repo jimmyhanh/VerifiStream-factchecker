@@ -97,7 +97,7 @@ export default function Dashboard() {
     );
     setMore(page.length === 20);
   }
-  async function open(item: Video) {
+  async function open(item: Video, outputs?: Record<string, string>) {
     setVideo(item);
     setSelected({});
     setHistory(emptyHistory());
@@ -118,7 +118,12 @@ export default function Dashboard() {
     );
     const loaded = Object.fromEntries(data) as History;
     setHistory(loaded);
-    const restored = newestSelection(loaded);
+    const target = outputs && [...stages].reverse().find((stage) => outputs[stage]);
+    const exact = target && loaded[target].find((run) => run.id === outputs?.[target]);
+    if (target && !exact) throw new Error("The saved result for this job is missing.");
+    const restored = target && exact
+      ? selectHistory(loaded, target, exact)
+      : newestSelection(loaded);
     setSelected(restored);
     const deepest = stages.filter((s) => restored[s]).at(-1);
     setTab(deepest ? stageTab[deepest] : 1);
@@ -249,7 +254,7 @@ export default function Dashboard() {
     setFile(undefined);
     setMessage("Video saved. You can leave this page and return to the same upload.");
   }
-  async function retrieve() {
+  async function retrieve(background = false) {
     const input: {
       decomposition_run_id?: string;
       proposition_ids: string[];
@@ -295,6 +300,17 @@ export default function Dashboard() {
         input.source_urls ??= {};
         input.source_urls[id] = list;
       }
+    }
+    if (background) {
+      if (!video || !autoScreen) return;
+      await api(`/videos/${video.id}/jobs`, {
+        key: crypto.randomUUID(),
+        action: "reviewed_findings",
+        input,
+      });
+      setPropositionIds([]);
+      setMessage("Search queued. Track progress and open this run under Background processing.");
+      return;
     }
     const run = await create("retrieval", input);
     if (autoScreen && run?.status === "completed") await screen(run);
@@ -562,8 +578,8 @@ export default function Dashboard() {
               setVideo(current => current?.id === updated.id ? updated : current);
             }}
             mappingId={selected.mapping?.id}
-            onRefresh={() =>
-              work("Loading saved job results…", () => open(video))
+            onRefresh={(outputs) =>
+              work("Loading saved job results…", () => open(video, outputs))
             }
           />
         )}
@@ -972,7 +988,22 @@ export default function Dashboard() {
                       >
                         Retrieve evidence ({propositionIds.length}/3)
                       </button>
+                      {autoScreen && (
+                        <button
+                          className="secondary"
+                          disabled={!propositionIds.length || selected.atoms?.status !== "completed"}
+                          onClick={() => void work("Queuing selected propositions…", () => retrieve(true))}
+                        >
+                          Retrieve through confidence in background
+                        </button>
+                      )}
                     </div>
+                    {autoScreen && (
+                      <p className="small">
+                        Background processing screens up to 12 passages and builds findings.
+                        Missing evidence or incomplete screening pauses the job for review.
+                      </p>
+                    )}
                   </>
                 )}
               </section>

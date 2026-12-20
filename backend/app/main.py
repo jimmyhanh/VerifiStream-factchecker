@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import hashlib
 from pydantic import ValidationError, BaseModel
+from app.jobs.reviewed import reviewed_mapping
 from app.jobs.service import LocalJobs, Job, JobRequest
 from app.publishers.registry import PublisherRegistry
 import json
@@ -156,7 +157,11 @@ def create_app(
             return
         if request.action in ("analyze", "transcript") and video.status != VideoStatus.completed:
             raise ServiceError("audio_not_ready", "Wait for audio extraction before transcribing.", 409)
-        action = 'transcript' if request.action == 'analyze' else 'ranking' if request.action == 'findings' else request.action
+        action = {
+            "analyze": "transcript",
+            "findings": "ranking",
+            "reviewed_findings": "retrieval",
+        }.get(request.action, request.action)
         try:
             parsed = adapters[action][0].model_validate(request.input)
         except ValidationError:
@@ -194,8 +199,15 @@ def create_app(
             claim = step('claims', {'transcript_run_id': transcript.id})
             step('atoms', {'claim_run_id': claim.id})
             checkpoint(job, 'review_claims')
-        elif job.request.action == 'findings':
-            ranked = step('ranking', job.request.input)
+        elif job.request.action in ('findings', 'reviewed_findings'):
+            ranking_input = job.request.input
+            if job.request.action == 'reviewed_findings':
+                mapping_id = reviewed_mapping(step, job.request.input)
+                if mapping_id is None:
+                    checkpoint(job, 'review_evidence')
+                    return
+                ranking_input = {'mapping_run_id': mapping_id}
+            ranked = step('ranking', ranking_input)
             verified = step('verification', {'ranking_run_id':ranked.id})
             step('confidence', {'verification_run_id':verified.id})
         else:

@@ -551,3 +551,20 @@ test("transcription can reuse the original run or explicitly create a fresh run"
   expect(fresh.status()).toBe(201);
   expect((await fresh.json()).id).not.toBe(original.id);
 });
+
+test("reviewed search survives reload and opens its own findings", async ({ page }) => {
+  await toAtoms(page);
+  const queue = page.getByRole("button", { name: "Retrieve through confidence in background" });
+  await expect(queue).toHaveCount(0);
+  await page.getByLabel(/Automatically screen retrieved evidence/).check();
+  const response = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/jobs"),
+  );
+  await queue.click();
+  expect((await response).status()).toBe(202);
+  await page.reload();
+  const card = page.locator(".job-card").filter({ hasText: "Reviewed search · completed" });
+  await expect(card).toBeVisible({ timeout: 15000 });
+  await card.getByRole("button", { name: "Open this run" }).click();
+  await expect(page.getByText("Evidence Confidence: 50%", { exact: true })).toBeVisible();
+});
