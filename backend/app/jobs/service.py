@@ -273,7 +273,7 @@ class LocalJobs:
                     self.execute(job, self.checkpoint)
                     job.status = (
                         "needs_review"
-                        if job.stage in ("review_claims", "review_evidence")
+                        if job.request.action == "analyze" or job.stage == "review_evidence"
                         else "completed"
                     )
                 except ServiceError as exc:
