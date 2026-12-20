@@ -16,6 +16,7 @@ Action = Literal[
     "extract_audio",
     "analyze",
     "findings",
+    "reviewed_findings",
     "transcript",
     "claims",
     "atoms",
@@ -182,6 +183,11 @@ class LocalJobs:
                             409,
                         )
                     return old
+            if request.action == "reviewed_findings" and any(
+                j.video_id == video and j.request.action == request.action
+                and j.status in ("queued", "running") for j in jobs
+            ):
+                raise ServiceError("review_active", "A reviewed search is already queued or running.", 409)
             if request.action == "extract_audio" and any(
                 j.video_id == video and j.request.action == "extract_audio"
                 and j.status in ("queued", "running") for j in jobs
@@ -267,7 +273,7 @@ class LocalJobs:
                     self.execute(job, self.checkpoint)
                     job.status = (
                         "needs_review"
-                        if job.request.action == "analyze"
+                        if job.request.action == "analyze" or job.stage == "review_evidence"
                         else "completed"
                     )
                 except ServiceError as exc:
