@@ -10,8 +10,6 @@ from test_jobs import until
 
 def test_exact_hit_expiry_and_force_refresh(setup, monkeypatch):
     _, client, base, _, _, search, fetcher = setup
-    now = service.utc_now()
-    monkeypatch.setattr(service, "utc_now", lambda: now)
     def get(**kwargs):
         return client.post(base + "/retrievals", json=body(setup, **kwargs))
     fresh = get()
@@ -24,7 +22,8 @@ def test_exact_hit_expiry_and_force_refresh(setup, monkeypatch):
     assert get(reuse_recent=True, contexts={setup[4]["id"]: "new"}).status_code == 201
     assert get(reuse_recent=False).status_code == 201
     assert get().status_code == 201
-    now += timedelta(minutes=16)
+    later = service.utc_now() + timedelta(minutes=16)
+    monkeypatch.setattr(service, "utc_now", lambda: later)
     assert get(reuse_recent=True).status_code == 201
     assert len(search.calls) == 5
 
