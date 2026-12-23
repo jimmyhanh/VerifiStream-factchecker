@@ -51,6 +51,7 @@ class Job(BaseModel):
     stage: str = "queued"
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+    reused_evidence: bool = False
     outputs: dict[str, UUID] = Field(default_factory=dict)
     error_code: str | None = None
     retry_of: UUID | None = None
@@ -202,6 +203,7 @@ class LocalJobs:
                 request=request,
                 configuration=self.configuration,
                 retry_of=previous.id if previous else None,
+                reused_evidence=previous.reused_evidence if previous else False,
                 outputs=dict(previous.outputs) if previous else {},
             )
             with self.activity.lock:

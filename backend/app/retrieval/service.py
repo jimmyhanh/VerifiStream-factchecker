@@ -1,3 +1,4 @@
+from collections import OrderedDict
 import hashlib
 import json
 import logging
@@ -25,6 +26,15 @@ def digest(model) -> str:
         separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
 
 
+class RetrievalInput(RetrievalRequest):
+    # Transport only. Keep stored run schemas and historical hashes unchanged.
+    reuse_recent: bool = False
+
+
+CACHE_SECONDS = 900
+CACHE_LIMIT = 128
+
+
 class RetrievalService:
     def __init__(self, videos: VideoRepository, decompositions: DecompositionRepository,
                  repository: RetrievalRepository, search: SearchProvider,
@@ -32,12 +42,20 @@ class RetrievalService:
         self.videos, self.decompositions, self.repository = videos, decompositions, repository
         self.search, self.fetcher, self.extractor = search, fetcher, extractor
         self.capacity = BoundedSemaphore(1)
+        # Protected by capacity. No cached source text or additional persistence.
+        self.recent: OrderedDict[tuple, tuple[UUID, str, float]] = OrderedDict()
 
     def _video(self, video_id: UUID) -> None:
         if self.videos.get(video_id) is None:
             raise ServiceError('video_not_found', 'Video was not found.', 404)
 
     def create(self, video_id: UUID, request: RetrievalRequest) -> RetrievalRun:
+        return self.create_or_reuse(video_id, request)[0]
+
+    def create_or_reuse(self, video_id: UUID, request: RetrievalRequest) -> tuple[RetrievalRun, bool]:
+        reuse = isinstance(request, RetrievalInput) and request.reuse_recent
+        if isinstance(request, RetrievalInput):
+            request = RetrievalRequest.model_validate(request.model_dump(exclude={"reuse_recent"}))
         self._video(video_id)
         if not self.capacity.acquire(blocking=False):
             raise ServiceError('retrieval_busy', 'Another retrieval is running; retry later.', 503)
@@ -85,6 +103,23 @@ class RetrievalService:
                     'User context is unverified search input and does not amend the original assertion.',
                     'Different domains do not imply independent corroboration.',
                     'completed means processing finished; inspect individual results and errors.'])
+            key = (video_id, source.id, run.decomposition_sha256, digest(request),
+                   run.discovery_provider, run.pipeline_version, run.passage_algorithm_version,
+                   tuple(sorted(run.parameters.items())))
+            # A fresh attempt supersedes the old entry even if the refresh fails.
+            entry = self.recent.pop(key, None)
+            if reuse and entry:
+                run_id, expected, started_at = entry
+                if 0 <= time.monotonic() - started_at < CACHE_SECONDS:
+                    try:
+                        saved = self.repository.get(video_id, run_id)
+                    except ValueError:
+                        saved = None
+                    if saved and digest(saved) == expected:
+                        age = (utc_now() - saved.created_at).total_seconds()
+                        if 0 <= age < CACHE_SECONDS:
+                            self.recent[key] = entry
+                            return saved, True
             self.repository.save(run)
             started = time.monotonic()
             logger.info(json.dumps({'event': 'retrieval_started', 'run_id': str(run.id)}))
@@ -163,7 +198,13 @@ class RetrievalService:
             self.repository.save(run)
             logger.info(json.dumps({'event': 'retrieval_finished', 'run_id': str(run.id),
                 'status': run.status, 'sources': len(run.sources), 'elapsed_seconds': run.elapsed_seconds}))
-            return run
+            if (run.status == "completed" and run.sources
+                    and len(run.results) == len(selected)
+                    and all(r.status == "retrieved" and r.passages for r in run.results)):
+                self.recent[key] = (run.id, digest(run), started)
+                if len(self.recent) > CACHE_LIMIT:
+                    self.recent.popitem(last=False)
+            return run, False
         finally:
             self.capacity.release()
 
