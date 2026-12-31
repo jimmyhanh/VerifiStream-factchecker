@@ -8,3 +8,6 @@ storage
 **/.next
 **/test-results
 **/playwright-report
+
+config/mbfc.csv
+config/idiap.local.json
