@@ -568,3 +568,33 @@ test("reviewed search survives reload and opens its own findings", async ({ page
   await card.getByRole("button", { name: "Open this run" }).click();
   await expect(page.getByText("Evidence Confidence: 50%", { exact: true })).toBeVisible();
 });
+
+test("matching evidence can be reused or refreshed", async ({ page }) => {
+  await toAtoms(page);
+  async function retrieve() {
+    const response = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/retrievals"),
+    );
+    await page.getByRole("button", { name: /Retrieve evidence/ }).click();
+    const result = await response;
+    await expect(page.getByRole("heading", { name: "Retrieved evidence", exact: true })).toBeVisible();
+    return { status: result.status(), id: (await result.json()).id };
+  }
+  async function selectAgain() {
+    await page.locator("nav").getByRole("button", { name: /Claims/ }).click();
+    const atoms = page.locator("section").filter({
+      has: page.getByRole("heading", { name: "Atomic propositions", exact: true }),
+    });
+    await atoms.getByRole("checkbox").first().check();
+  }
+  const first = await retrieve();
+  expect(first.status).toBe(201);
+  await selectAgain();
+  expect(await retrieve()).toEqual({ status: 200, id: first.id });
+  await expect(page.getByText(/Reused saved evidence/)).toBeVisible();
+  await selectAgain();
+  await page.getByLabel(/Reuse matching evidence/).uncheck();
+  const fresh = await retrieve();
+  expect(fresh.status).toBe(201);
+  expect(fresh.id).not.toBe(first.id);
+});

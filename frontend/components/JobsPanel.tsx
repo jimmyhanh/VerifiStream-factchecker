@@ -7,6 +7,7 @@ interface Job {
   stage: string;
   created_at: string;
   error_code: string | null;
+  reused_evidence?: boolean;
   outputs: Record<string, string>;
   request: { action: string };
   retry_of: string | null;
@@ -130,6 +131,7 @@ export default function JobsPanel({
             {Object.keys(job.outputs).length} saved stage(s) ·{" "}
             {new Date(job.created_at).toLocaleString()}
           </p>
+          {job.reused_evidence && <p className="small">Reused saved evidence less than 15 minutes old at lookup. No new source fetch.</p>}
           {job.status === "needs_review" && job.stage === "review_evidence" && (
             <p>Evidence or screening is incomplete. Open this run to inspect the saved passages before continuing.</p>
           )}

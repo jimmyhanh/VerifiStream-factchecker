@@ -38,7 +38,7 @@ from app.retrieval.repository import RetrievalRepository, JsonRetrievalRepositor
 from app.retrieval.search import SearchProvider, BraveSearchProvider
 from app.retrieval.fetcher import SourceFetcher, PublicHTTPSFetcher
 from app.retrieval.passages import PassageExtractor, LexicalPassageExtractor
-from app.retrieval.service import RetrievalService
+from app.retrieval.service import RetrievalInput, RetrievalService
 
 
 from app.models.mapping import MappingRequest, MappingRun
@@ -145,7 +145,7 @@ def create_app(
     adapters = {
         'transcript': (TranscriptRequest, transcription),
         'claims': (ClaimRequest, claims), 'atoms': (DecompositionRequest, decomposition),
-        'retrieval': (RetrievalRequest, retrieval), 'mapping': (MappingRequest, mapping),
+        'retrieval': (RetrievalInput, retrieval), 'mapping': (MappingRequest, mapping),
         'ranking': (RankingRequest, ranking), 'verification': (VerificationRequest, verification),
         'confidence': (ConfidenceRequest, confidence),
     }
@@ -181,7 +181,11 @@ def create_app(
                     raise ServiceError('invalid_checkpoint','Saved checkpoint is not complete.',409)
             else:
                 checkpoint(job, action)
-                run = adapter.create(job.video_id, schema.model_validate(payload))
+                parsed = schema.model_validate(payload)
+                if action == "retrieval":
+                    run, job.reused_evidence = retrieval.create_or_reuse(job.video_id, parsed)
+                else:
+                    run = adapter.create(job.video_id, parsed)
                 if run.status not in ('completed','partial'):
                     raise ServiceError('job_stage_failed', 'Stage failed; inspect its saved run before retrying.', 422)
                 checkpoint(job, action, run.id)
@@ -441,10 +445,12 @@ def create_app(
         """Latest completed decomposition, including parents that need review."""
         return decomposition.latest(video_id)
 
-    @app.post('/videos/{video_id}/retrievals', response_model=RetrievalRun, status_code=201)
-    def retrieve_evidence(video_id: UUID, request: RetrievalRequest) -> RetrievalRun:
+    @app.post('/videos/{video_id}/retrievals', response_model=RetrievalRun, status_code=201, responses={200: {'model': RetrievalRun}})
+    def retrieve_evidence(video_id: UUID, request: RetrievalInput, response: Response) -> RetrievalRun:
         """Select proposition IDs. Inspect per-proposition status; passages are not verdicts."""
-        return retrieval.create(video_id, request)
+        run, reused = retrieval.create_or_reuse(video_id, request)
+        response.status_code = 200 if reused else 201
+        return run
 
     @app.get('/videos/{video_id}/retrievals', response_model=list[RetrievalRun])
     def list_retrievals(video_id: UUID) -> list[RetrievalRun]:

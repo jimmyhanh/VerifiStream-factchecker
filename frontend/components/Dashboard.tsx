@@ -51,6 +51,8 @@ export default function Dashboard() {
     [urls, setUrls] = useState<Record<string, string>>({});
   const [mode, setMode] = useState<"search" | "manual_urls">("search");
   const [reviewTarget, setReviewTarget] = useState<string[]>([]);
+  const [reuseEvidence, setReuseEvidence] = useState(true);
+  const [reusedId, setReusedId] = useState<string>();
   const [autoScreen, setAutoScreen] = useState(true);
   const [reuseTranscript, setReuseTranscript] = useState(true);
   const locked = useRef(false);
@@ -174,7 +176,7 @@ export default function Dashboard() {
     let reused = false;
     const run = await api<Runs[K]>(
       `/videos/${video.id}/${endpoints[stage]}`,
-      body, undefined, (status) => { reused = stage === "transcript" && status === 200; },
+      body, undefined, (status) => { reused = status === 200; },
     );
     const next = {
       ...historyRef.current,
@@ -185,8 +187,10 @@ export default function Dashboard() {
     setSelected(selectHistory(next, stage, run));
     clearChoices();
     setTab(stageTab[stage]);
+    if (stage === "retrieval") setReusedId(reused ? run.id : undefined);
     setMessage(
-      reused ? "Reused the matching saved transcript. No new transcription ran." : run.status === "failed"
+      reused && stage === "retrieval" ? "Opened the matching saved retrieval." :
+      reused && stage === "transcript" ? "Reused the matching saved transcript. No new transcription ran." : run.status === "failed"
         ? "Run saved with errors. Inspect its details before trying again."
         : run.status === "partial"
           ? "Run saved with partial results. Inspect unresolved passages."
@@ -256,12 +260,14 @@ export default function Dashboard() {
   }
   async function retrieve(background = false) {
     const input: {
+      reuse_recent: boolean;
       decomposition_run_id?: string;
       proposition_ids: string[];
       mode: string;
       contexts: Record<string, string>;
       source_urls?: Record<string, string[]>;
     } = {
+      reuse_recent: reuseEvidence,
       decomposition_run_id: selected.atoms?.id,
       proposition_ids: propositionIds,
       mode,
@@ -966,6 +972,11 @@ export default function Dashboard() {
                         </div>
                       ))}
                     <label className="screen-setting">
+                      <input type="checkbox" checked={reuseEvidence}
+                        onChange={(e) => setReuseEvidence(e.target.checked)} />{" "}
+                      Reuse matching evidence under 15 minutes old. Uncheck to fetch fresh sources.
+                    </label>
+                    <label className="screen-setting">
                       <input
                         type="checkbox"
                         checked={autoScreen}
@@ -1023,6 +1034,10 @@ export default function Dashboard() {
                 {runControl("retrieval", "Retrieval")}
                 {selected.retrieval && (
                   <div className="screen-summary">
+                    <p className="small">
+                      {reusedId === selected.retrieval.id ? "Reused saved evidence. " : ""}
+                      Retrieved {new Date(selected.retrieval.created_at).toLocaleString()}
+                    </p>
                     <strong>
                       {selected.mapping?.request.retrieval_run_id ===
                       selected.retrieval.id
