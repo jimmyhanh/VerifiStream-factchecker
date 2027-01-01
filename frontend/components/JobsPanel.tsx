@@ -22,7 +22,7 @@ export default function JobsPanel({
   audioReady: boolean;
   onAudioRetry: () => Promise<void>;
   mappingId?: string;
-  onRefresh: () => Promise<void>;
+  onRefresh: (outputs?: Record<string, string>) => Promise<void>;
 }) {
   const [jobs, setJobs] = useState<Job[]>([]),
     [error, setError] = useState(""),
@@ -122,7 +122,7 @@ export default function JobsPanel({
         <article key={job.id} className="job-card">
           <div className="row spread">
             <strong>
-              {job.request.action === "extract_audio" ? "Audio extraction" : job.request.action} · {job.status.replaceAll("_", " ")}
+              {job.request.action === "extract_audio" ? "Audio extraction" : job.request.action === "reviewed_findings" ? "Reviewed search" : job.request.action} · {job.status.replaceAll("_", " ")}
             </strong>
             <span>Stage: {job.stage.replaceAll("_", " ")}</span>
           </div>
@@ -130,7 +130,10 @@ export default function JobsPanel({
             {Object.keys(job.outputs).length} saved stage(s) ·{" "}
             {new Date(job.created_at).toLocaleString()}
           </p>
-          {job.status === "needs_review" && (
+          {job.status === "needs_review" && job.stage === "review_evidence" && (
+            <p>Evidence or screening is incomplete. Open this run to inspect the saved passages before continuing.</p>
+          )}
+          {job.status === "needs_review" && job.stage === "review_claims" && (
             <p>
               Claims are ready. Open saved results to review propositions and
               choose evidence searches.
@@ -143,6 +146,14 @@ export default function JobsPanel({
             </p>
           )}
           <div className="actions">
+            {job.request.action === "reviewed_findings" &&
+              !["queued", "running"].includes(job.status) &&
+              Object.keys(job.outputs).length > 0 && (
+                <button className="secondary" disabled={pending}
+                  onClick={() => void perform(() => onRefresh(job.outputs))}>
+                  Open this run
+                </button>
+              )}
             {job.status === "queued" && (
               <button
                 className="secondary"

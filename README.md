@@ -1136,3 +1136,21 @@ To take the link offline, run `.\deploy\share\stop.ps1`. This keeps the demo
 data for the next session. This is for attended demos, not always-on production
 hosting. If the tunnel cannot connect on campus, try a network that permits
 Cloudflare Tunnel or ask campus IT. See https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/.
+
+### Continue a reviewed selection in the background
+
+Under Atomic propositions, select 1–3 propositions and supply the needed context
+or manual URLs. With automatic screening enabled, choose **Retrieve through
+confidence in background**. This explicitly starts search or URL retrieval and
+sends up to 12 passages and their claims to the configured mapping provider.
+Search and model charges may apply. Keep the backend running. Refreshing the
+page is safe after acceptance. Use **Open this run** on the job card for its
+specific saved results.
+
+The `reviewed_findings` job takes the retrieval input with an explicit
+`decomposition_run_id`. It pauses at `review_evidence` for missing or partial
+retrieval, partial mapping or abstentions. Inspect these results manually.
+Failed and interrupted operations require explicit retry. Completed stages
+are reused on retry, but an interrupted external call may be billed again.
+This workflow uses the existing single worker. It does not introduce a cache
+for live evidence or change publisher ratings or confidence scoring.
